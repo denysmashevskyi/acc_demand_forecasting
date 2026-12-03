@@ -74,7 +74,7 @@ Invoke-RestMethod "http://localhost:8080/forecast?sku=SKU-01&horizon=3"
 # sku : SKU-01   horizon : 3   forecast : {..}   model : holt_winters   profile : full
 # energy_kwh : 2E-06   gco2e : 0.0002   intensity : 100.0   pod : forecaster-full-...
 
-.\tasks.ps1 spike     # grid gets dirty -> within ~15 s the controller switches to eco
+.\tasks.ps1 spike     # grid gets dirty -> within ~10-25 s the controller switches to eco
 .\tasks.ps1 logs      # 21:03:15 intensity=450 -> switching full→eco
 .\tasks.ps1 clean     # -> back to full
 .\tasks.ps1 auto      # back to the scripted day (switches every 3 minutes by itself)

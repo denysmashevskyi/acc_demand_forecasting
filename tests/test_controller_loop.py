@@ -118,3 +118,15 @@ def test_no_batch_cronjob_configured_means_no_suspend_calls():
     ctl.step()
     ctl.step()
     assert all(c[0] == "scale" for c in cluster.calls)
+
+
+def test_controller_step_survives_kubernetes_api_error():
+    """A transient API error must not crash the control loop; the next step simply tries again."""
+
+    class BrokenCluster(FakeCluster):
+        def replicas(self, name):
+            raise RuntimeError("API server unavailable")
+
+    ctl = make_controller(BrokenCluster(), [450, 450])
+    assert ctl.step() is None
+    assert ctl.step() is None

@@ -77,12 +77,19 @@ class Controller:
         log.info("batch CronJob %s %s", self.batch_cronjob, "suspended" if wanted else "resumed")
 
     def step(self) -> str | None:
-        """One loop iteration. Returns the new profile if we switched, else None."""
+        """One loop iteration. Returns the new profile if we switched, else None.
+
+        Errors (signal or Kubernetes API unreachable) are logged and the loop just tries again next time,
+        so one failed call never crashes the controller.
+        """
         try:
-            intensity = self.fetch_intensity()
+            return self._step()
         except Exception as e:
-            log.warning("carbon-signal unreachable (%s), keeping current profile", e)
+            log.warning("step failed (%s), keeping current profile", e)
             return None
+
+    def _step(self) -> str | None:
+        intensity = self.fetch_intensity()
         self.recent.append(intensity)
         INTENSITY_SEEN.set(intensity)
 

@@ -3,6 +3,7 @@
 #   e2e-kind  : build the 4 images, deploy everything to a fresh Kubernetes cluster (kind),
 #               and prove the carbon-driven switch full -> eco -> full with zero failed requests
 #               (every push to main, or by hand with "Run workflow")
+#   publish   : push the verified images to GitHub Container Registry (ghcr.io), main only
 name: CI/CD
 
 on:
@@ -95,3 +96,29 @@ jobs:
           kubectl get events --sort-by=.lastTimestamp | tail -60
           kubectl logs deployment/forecaster-full --tail=50 || true
           kubectl logs deployment/loadgen --tail=50 || true
+
+  # Only images that passed the end-to-end test are published, as versioned artefacts in GitHub Packages.
+  publish:
+    needs: e2e-kind
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # allows GITHUB_TOKEN to push to ghcr.io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push images to GHCR
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')   # registry names must be lowercase
+          TAG=$(git rev-parse --short HEAD)
+          for svc in forecaster carbon-signal controller loadgen; do
+            image="ghcr.io/$OWNER/greencast-$svc"
+            docker build -t "$image:$TAG" -t "$image:latest" "services/${svc//-/_}"
+            docker push "$image:$TAG"
+            docker push "$image:latest"
+          done

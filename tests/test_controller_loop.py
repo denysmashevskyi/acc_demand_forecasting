@@ -9,6 +9,7 @@ class FakeCluster:
         self.replicas_by_name = {"forecaster-full": full, "forecaster-eco": eco}
         self.never_ready = set(never_ready)
         self.calls = []
+        self.suspended = {}
 
     def replicas(self, name):
         return self.replicas_by_name[name]
@@ -19,6 +20,10 @@ class FakeCluster:
     def scale(self, name, n):
         self.calls.append(("scale", name, n))
         self.replicas_by_name[name] = n
+
+    def set_cronjob_suspended(self, name, suspended):
+        self.calls.append(("suspend", name, suspended))
+        self.suspended[name] = suspended
 
 
 def no_sleep(_seconds):
@@ -45,7 +50,7 @@ def test_switch_timeout_keeps_old_profile():
     assert ("scale", "forecaster-full", 0) not in cluster.calls
 
 
-def make_controller(cluster, readings):
+def make_controller(cluster, readings, batch_cronjob=None):
     values = iter(readings)
 
     def fetch():
@@ -54,7 +59,8 @@ def make_controller(cluster, readings):
             raise value
         return value
 
-    return Controller(cluster, fetch, Thresholds(high=300, low=200, n=2), timeout_s=5, poll_s=1, sleep=no_sleep)
+    return Controller(cluster, fetch, Thresholds(high=300, low=200, n=2), timeout_s=5, poll_s=1, sleep=no_sleep,
+                      batch_cronjob=batch_cronjob)
 
 
 def test_controller_switches_both_ways_and_acts_only_on_change():
@@ -89,3 +95,26 @@ def test_switch_counter_series_exist_from_start():
     make_controller(FakeCluster(), [])
     for to in ("eco", "full"):
         assert REGISTRY.get_sample_value("greencast_profile_switches_total", {"to": to}) is not None
+
+
+def test_batch_cronjob_suspended_in_eco_and_resumed_in_full():
+    cluster = FakeCluster(full=1, eco=0)
+    ctl = make_controller(cluster, [100, 450, 450, 100, 100], batch_cronjob="batch-forecast")
+    ctl.step()
+    assert cluster.suspended == {"batch-forecast": False}  # first step: align with the active profile
+    ctl.step()
+    ctl.step()  # -> eco
+    assert cluster.suspended["batch-forecast"] is True
+    ctl.step()
+    ctl.step()  # -> full
+    assert cluster.suspended["batch-forecast"] is False
+    suspend_calls = [c for c in cluster.calls if c[0] == "suspend"]
+    assert len(suspend_calls) == 3  # only when the wanted state changes
+
+
+def test_no_batch_cronjob_configured_means_no_suspend_calls():
+    cluster = FakeCluster(full=1, eco=0)
+    ctl = make_controller(cluster, [450, 450])
+    ctl.step()
+    ctl.step()
+    assert all(c[0] == "scale" for c in cluster.calls)

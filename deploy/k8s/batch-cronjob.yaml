@@ -1,0 +1,30 @@
+# Shiftable workload: a batch forecast of all SKUs every 2 minutes (demo speed; in real life e.g. nightly).
+# The carbon-controller sets spec.suspend=true while the grid is dirty (eco) and false when it is clean,
+# so this work is shifted to low-carbon periods. Same image as loadgen, different command.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: batch-forecast
+spec:
+  schedule: "*/2 * * * *"
+  suspend: false
+  concurrencyPolicy: Forbid          # never two runs at the same time
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: batch-forecast
+              image: greencast/loadgen:dev
+              imagePullPolicy: Never
+              command: ["python", "-m", "loadgen.batch"]
+              env:
+                - name: TARGET_URL
+                  value: "http://forecaster:8000/forecast"
+              resources:
+                requests: { cpu: 20m, memory: 48Mi }
+                limits: { cpu: 200m, memory: 128Mi }

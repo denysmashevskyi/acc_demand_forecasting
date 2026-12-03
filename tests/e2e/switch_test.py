@@ -6,8 +6,9 @@ Runs against a live cluster (Minikube locally, kind in CI), through port-forward
 
 Steps
   1. /clean, then wait until the API answers with profile=full
-  2. /spike  -> within --timeout: eco has 1 ready replica, full has 0, and /forecast says profile=eco
-  3. /clean  -> the reverse
+  2. /spike  -> within --timeout: eco has 1 ready replica, full has 0, /forecast says profile=eco,
+               and the batch-forecast CronJob is suspended (shiftable workload)
+  3. /clean  -> the reverse (CronJob resumed)
   4. the loadgen error counter did not increase (no failed requests during both switches)
 
 Note: a port-forward to a Service sticks to ONE pod and dies when that pod is removed, so the
@@ -28,6 +29,14 @@ def ready_replicas(deployment: str) -> int:
         capture_output=True, text=True, check=True,
     ).stdout.strip()
     return int(out or 0)  # empty when no replica is ready
+
+
+def cronjob_suspended(name: str = "batch-forecast") -> bool:
+    out = subprocess.run(
+        ["kubectl", "get", "cronjob", name, "-o", "jsonpath={.spec.suspend}"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    return out == "true"
 
 
 def api_profile(api: str):
@@ -80,6 +89,11 @@ def expect_profile(args, active: str, idle: str):
         and ready_replicas(f"forecaster-{idle}") == 0
         and api_profile(args.api) == active,
         args.timeout,
+    )
+    wait_until(
+        f"batch-forecast CronJob {'suspended' if active == 'eco' else 'running'} (shiftable workload)",
+        lambda: cronjob_suspended() == (active == "eco"),
+        30,
     )
 
 

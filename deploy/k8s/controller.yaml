@@ -9,6 +9,7 @@ data:
   CONSECUTIVE_READINGS: "2"    # hysteresis: N readings in a row must agree
   POLL_SECONDS: "5"            # how often the controller reads the signal
   PHASE_SECONDS: "180"         # length of a clean/dirty phase in the scripted "day"
+  BATCH_CRONJOB: "batch-forecast"   # shiftable CronJob the controller suspends while the grid is dirty
 ---
 # The controller's identity inside the cluster...
 apiVersion: v1

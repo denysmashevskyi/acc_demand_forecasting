@@ -222,3 +222,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# GreenCast: last image tag built by tasks.ps1
+.build-tag

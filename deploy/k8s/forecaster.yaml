@@ -1,0 +1,107 @@
+# The forecaster runs as TWO Deployments of the same image, one per profile:
+#   forecaster-full  (Holt-Winters, accurate, more CPU)   forecaster-eco (seasonal naive, cheap)
+# The carbon-controller scales them: normally one has replicas=1 and the other replicas=0.
+# Both carry the label app=forecaster, and the single Service below selects on that label only,
+# so traffic goes to whichever forecaster pods are Ready.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forecaster-full
+  labels: { app: forecaster, profile: full }
+spec:
+  replicas: 1                      # full is active after a fresh deploy
+  selector:
+    matchLabels: { app: forecaster, profile: full }
+  template:
+    metadata:
+      labels: { app: forecaster, profile: full }
+      annotations:                 # Prometheus finds pods through these annotations
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: forecaster
+          image: greencast/forecaster:dev
+          imagePullPolicy: Never   # the image is loaded into the cluster, never pulled from a registry
+          ports:
+            - containerPort: 8000
+          env:
+            - name: MODEL_PROFILE
+              value: "full"
+            - name: CARBON_SIGNAL_URL
+              value: "http://carbon-signal:8000/status"
+            - name: NODE_NAME      # downward API: the node this pod runs on
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          readinessProbe:          # the Service only sends traffic once /healthz answers
+            httpGet: { path: /healthz, port: 8000 }
+            periodSeconds: 2
+          lifecycle:
+            preStop:               # on scale-down: wait 5 s so the Service stops routing here before we exit
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 768Mi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forecaster-eco
+  labels: { app: forecaster, profile: eco }
+spec:
+  replicas: 0                      # eco is started by the controller when the grid is dirty
+  selector:
+    matchLabels: { app: forecaster, profile: eco }
+  template:
+    metadata:
+      labels: { app: forecaster, profile: eco }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: forecaster
+          image: greencast/forecaster:dev
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          env:
+            - name: MODEL_PROFILE
+              value: "eco"
+            - name: CARBON_SIGNAL_URL
+              value: "http://carbon-signal:8000/status"
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            periodSeconds: 2
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 768Mi }
+---
+# One stable name ("forecaster") for both profiles. NodePort as in the course exercises;
+# on Windows use `kubectl port-forward` (see tasks.ps1 forward) to reach it from the browser.
+apiVersion: v1
+kind: Service
+metadata:
+  name: forecaster
+spec:
+  type: NodePort
+  selector:
+    app: forecaster                # matches full AND eco pods
+  ports:
+    - port: 8000
+      targetPort: 8000
+      nodePort: 30080

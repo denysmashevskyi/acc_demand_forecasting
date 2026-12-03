@@ -1,0 +1,78 @@
+# Settings shared by the controller and the signal dashboard. Change them here and re-deploy.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: greencast-config
+data:
+  HIGH_THRESHOLD: "300"        # gCO2/kWh: above -> eco
+  LOW_THRESHOLD: "200"         # gCO2/kWh: below -> full
+  CONSECUTIVE_READINGS: "2"    # hysteresis: N readings in a row must agree
+  POLL_SECONDS: "5"            # how often the controller reads the signal
+  PHASE_SECONDS: "180"         # length of a clean/dirty phase in the scripted "day"
+---
+# The controller's identity inside the cluster...
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: carbon-controller
+---
+# ...what it may do: read and scale Deployments, and suspend/resume CronJobs, only in this namespace.
+# (Exercise 10's scheduler patched nodes with a ClusterRole; we only need a namespaced Role.)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: carbon-controller
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "list", "watch", "patch"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get", "list", "watch", "patch"]
+---
+# ...and the link between the two.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: carbon-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: carbon-controller
+subjects:
+  - kind: ServiceAccount
+    name: carbon-controller
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carbon-controller
+  labels: { app: carbon-controller }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: carbon-controller }
+  template:
+    metadata:
+      labels: { app: carbon-controller }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: carbon-controller   # use the RBAC permissions above
+      containers:
+        - name: controller
+          image: greencast/controller:dev
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: greencast-config
+          env:
+            - name: CARBON_SIGNAL_URL
+              value: "http://carbon-signal:8000/status"
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 192Mi }

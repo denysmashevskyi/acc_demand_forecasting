@@ -1,0 +1,49 @@
+# carbon-signal: simulated grid carbon intensity + dashboard (adapted from exercise 10's price simulator).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carbon-signal
+  labels: { app: carbon-signal }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: carbon-signal }
+  template:
+    metadata:
+      labels: { app: carbon-signal }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: carbon-signal
+          image: greencast/carbon-signal:dev
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: greencast-config   # HIGH/LOW thresholds (drawn on the dashboard), PHASE_SECONDS
+          env:
+            - name: FORECASTER_WHERE_URL
+              value: "http://forecaster:8000/where"
+          readinessProbe:
+            httpGet: { path: /status, port: 8000 }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 192Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: carbon-signal
+spec:
+  type: NodePort
+  selector:
+    app: carbon-signal
+  ports:
+    - port: 8000
+      targetPort: 8000
+      nodePort: 30800

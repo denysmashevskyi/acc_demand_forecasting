@@ -1,0 +1,18 @@
+# Applied with:  kubectl apply -k deploy/k8s/     (kustomize is built into kubectl)
+# Kustomize lets us build a ConfigMap straight from a file (the Grafana dashboard JSON below).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - forecaster.yaml
+  - carbon-signal.yaml
+  - controller.yaml
+  - loadgen.yaml
+  - prometheus-rbac.yaml
+  - prometheus.yaml
+  - grafana.yaml
+configMapGenerator:
+  - name: grafana-dashboards
+    files:
+      - dashboards/greencast.json
+generatorOptions:
+  disableNameSuffixHash: true   # keep the plain name "grafana-dashboards" that grafana.yaml mounts

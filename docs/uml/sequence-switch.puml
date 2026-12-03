@@ -1,0 +1,33 @@
+@startuml sequence-switch
+title GreenCast - carbon-driven switch full -> eco (make-before-break)
+autonumber
+participant "carbon-signal" as Signal
+participant "carbon-controller" as Ctl
+participant "Kubernetes API" as K8s
+participant "forecaster-eco" as Eco
+participant "forecaster-full" as Full
+participant "Service forecaster" as Svc
+participant "loadgen" as Load
+
+note over Signal : /spike (or scripted dirty phase):\nintensity 450 gCO2/kWh
+loop every POLL_SECONDS (5 s)
+  Ctl -> Signal : GET /status
+  Signal --> Ctl : 450
+  Ctl -> K8s : read replicas (infer active profile = full)
+  Ctl -> Ctl : decide("full", [450, 450], HIGH=300, LOW=200, N=2)
+end
+note over Ctl : decision changed: full -> eco\nlog "intensity=450 -> switching full→eco"
+Ctl -> K8s : scale forecaster-eco to 1
+K8s -> Eco : start pod (backtest, CodeCarbon start)
+loop until ready or 90 s timeout
+  Ctl -> K8s : read eco readyReplicas
+end
+Eco -> K8s : readinessProbe /healthz OK
+K8s -> Svc : add eco endpoint (now full AND eco serve)
+Ctl -> K8s : scale forecaster-full to 0
+K8s -> Svc : remove full endpoint
+K8s -> Full : preStop sleep 5 s, then SIGTERM\n(in-flight requests finish, tracker.stop())
+Ctl -> K8s : patch CronJob batch-forecast suspend=true
+note over Load : requests keep succeeding during the whole switch\n(greencast_loadgen_errors_total unchanged)
+note over Ctl : back to full when intensity < 200 for 2 polls (reverse order)
+@enduml

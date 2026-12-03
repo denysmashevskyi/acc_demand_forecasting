@@ -1,0 +1,41 @@
+@startuml containers
+!include <C4/C4_Container>
+title GreenCast - container diagram (C4 level 2)
+
+Person(planner, "Demand planner / client", "Asks for next-day demand per SKU")
+Person(operator, "Operator", "Watches dashboards, triggers demo spikes")
+
+System_Boundary(k8s, "Kubernetes cluster (Minikube locally, kind in CI) - namespace default") {
+  Container(svc, "Service forecaster", "K8s Service, selector app=forecaster", "One stable name for both profiles")
+  Container(full, "forecaster-full", "Python, FastAPI, statsmodels", "Holt-Winters; accurate, more CPU. CodeCarbon per request")
+  Container(eco, "forecaster-eco", "Python, FastAPI", "Seasonal naive; cheap. Same image, MODEL_PROFILE=eco")
+  Container(signal, "carbon-signal", "Python, FastAPI", "Simulated grid intensity (gCO2/kWh) + dashboard + Spike/Clean/Auto")
+  Container(ctl, "carbon-controller", "Python, kubernetes client", "Hysteresis decide(); make-before-break scaling; suspends CronJob")
+  Container(batch, "batch-forecast", "K8s CronJob", "Shiftable workload: forecasts all SKUs every 2 min")
+  Container(load, "loadgen", "Python", "~5 req/s; counts failures (zero-downtime proof)")
+  Container(prom, "Prometheus", "prom/prometheus", "Scrapes annotated pods every 5 s")
+  Container(graf, "Grafana", "grafana/grafana", "Provisioned datasource + GreenCast dashboard")
+}
+System_Ext(gha, "GitHub Actions", "test -> e2e-kind on hosted runners")
+
+Rel(planner, svc, "GET /forecast", "HTTP")
+Rel(load, svc, "GET /forecast", "HTTP")
+Rel(batch, svc, "GET /forecast (7 days, all SKUs)", "HTTP")
+Rel(svc, full, "routes to Ready pods")
+Rel(svc, eco, "routes to Ready pods")
+Rel(full, signal, "GET /status (cached 3 s)", "HTTP")
+Rel(eco, signal, "GET /status", "HTTP")
+Rel(ctl, signal, "GET /status every 5 s", "HTTP")
+Rel(ctl, full, "scale replicas 0/1", "K8s API")
+Rel(ctl, eco, "scale replicas 0/1", "K8s API")
+Rel(ctl, batch, "spec.suspend true/false", "K8s API")
+Rel(prom, full, "scrape /metrics")
+Rel(prom, eco, "scrape /metrics")
+Rel(prom, signal, "scrape /metrics")
+Rel(prom, ctl, "scrape /metrics")
+Rel(prom, load, "scrape /metrics")
+Rel(graf, prom, "PromQL")
+Rel(operator, graf, "dashboard", "port-forward :3000")
+Rel(operator, signal, "dashboard, Spike/Clean", "port-forward :8000")
+Rel(gha, k8s, "builds images, deploys to kind, runs e2e switch test")
+@enduml

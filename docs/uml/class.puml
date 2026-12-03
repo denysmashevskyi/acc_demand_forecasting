@@ -1,0 +1,112 @@
+@startuml class
+title GreenCast - main classes and functions
+
+package "forecaster" {
+  interface Model {
+    name : str
+    fit_predict(series, horizon) : list[float]
+  }
+  class SeasonalNaive {
+    name = "seasonal_naive"
+  }
+  class HoltWinters {
+    name = "holt_winters"
+    history_days : int = 365
+  }
+  Model <|.. SeasonalNaive
+  Model <|.. HoltWinters
+
+  abstract class _Meter {
+    - _lock : threading.Lock
+    measure(fn) : (result, energy_kwh)
+    stop()
+  }
+  class FakeMeter {
+    kwh_per_call : float
+  }
+  class CodeCarbonMeter {
+    tracker : EmissionsTracker
+  }
+  _Meter <|-- FakeMeter
+  _Meter <|-- CodeCarbonMeter
+
+  class IntensityCache {
+    url : str
+    ttl : float = 3
+    default : float = 300
+    get() : float
+  }
+  class RollingAverage {
+    add(x) : float
+  }
+  class "app (module)" as fapp <<module>> {
+    create_app(profile, meter, intensity) : FastAPI
+    build() : FastAPI
+    GET /forecast, /where, /healthz, /metrics
+  }
+  class "carbon (module)" as carbonfn <<module>> {
+    gco2e(E, I) = E * I
+    sci_per_request(E, I, M) = E * I + M
+  }
+  class "data (module)" as datafn <<module>> {
+    generate_demand(days, seed) : dict[str, Series]
+    validate(data, days)
+  }
+  class "models (module)" as modelsfn <<module>> {
+    get_model(profile) : Model
+    mape(actual, predicted) : float
+    backtest(model, data, holdout) : float
+  }
+  fapp --> Model
+  fapp --> _Meter
+  fapp --> IntensityCache
+  fapp --> RollingAverage
+  fapp ..> carbonfn
+  fapp ..> datafn
+  fapp ..> modelsfn
+}
+
+package "controller" {
+  class Thresholds <<dataclass>> {
+    high : float = 300
+    low : float = 200
+    n : int = 2
+  }
+  class "decide (pure function)" as decidefn <<function>> {
+    decide(current, recent, cfg) : "full" | "eco"
+  }
+  class Controller {
+    recent : deque
+    batch_cronjob : str | None
+    step() : str | None
+    sync_batch(active)
+  }
+  class Cluster {
+    replicas(name) : int
+    ready_replicas(name) : int
+    scale(name, n)
+    set_cronjob_suspended(name, bool)
+  }
+  class "main (module)" as ctlmain <<module>> {
+    infer_profile(cluster) : str
+    switch(cluster, target, timeout_s) : bool
+  }
+  Controller --> Thresholds
+  Controller ..> decidefn
+  Controller ..> ctlmain
+  Controller --> Cluster : uses (fake in tests)
+}
+
+package "carbon_signal" {
+  class Signal {
+    mode : "scripted" | "manual"
+    value : float
+    tick(elapsed_s)
+    spike() / clean() / set(v) / auto()
+  }
+  class "profile (module)" as prof <<module>> {
+    scripted_intensity(elapsed_s, phase_s) : float
+  }
+  Signal ..> prof
+}
+@enduml

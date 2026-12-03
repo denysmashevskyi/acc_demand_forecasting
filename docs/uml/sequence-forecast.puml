@@ -1,0 +1,34 @@
+@startuml sequence-forecast
+title GreenCast - one forecast request with carbon accounting
+autonumber
+actor Client
+participant "Service\nforecaster" as Svc
+participant "forecaster pod\n(app.py)" as App
+participant "CodeCarbonMeter" as Meter
+participant "Model\n(HoltWinters or\nSeasonalNaive)" as Model
+participant "IntensityCache" as Cache
+participant "carbon-signal" as Signal
+participant "Prometheus\nmetrics" as Metrics
+
+Client -> Svc : GET /forecast?sku=SKU-01&horizon=1
+Svc -> App : route to a Ready pod (full OR eco)
+App -> App : validate sku (404) / horizon 1..30 (422)
+App -> Meter : measure(fit_predict)
+activate Meter
+Meter -> Meter : lock; tracker.start_task()
+Meter -> Model : fit_predict(series, horizon)
+Model --> Meter : forecast values
+Meter -> Meter : data = tracker.stop_task(); unlock
+Meter --> App : (values, E = data.energy_consumed kWh)
+deactivate Meter
+App -> Cache : get()
+alt cache older than 3 s
+  Cache -> Signal : GET /status
+  Signal --> Cache : {"gco2_per_kwh": I}
+  note right: if unreachable, keep last value (default 300)
+end
+Cache --> App : I (gCO2/kWh)
+App -> App : gCO2e = E * I ; SCI = E * I + M
+App -> Metrics : requests_total++, energy_kwh_total += E,\nco2e_grams_total += E*I, sci gauge, latency histogram
+App --> Client : {forecast, model, profile, energy_kwh, gco2e, intensity, pod}
+@enduml

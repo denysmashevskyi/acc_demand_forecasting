@@ -39,8 +39,9 @@ Prometheus and Grafana show it all, and **GitHub Actions** proves the switch end
 | **carbon-controller** | Every 5 s: reads the intensity and applies `decide()` with hysteresis. Only when the decision changes does it switch, make-before-break: scale the target to 1, wait until Ready, then scale the other to 0. | [services/controller](services/controller) |
 | **loadgen** | Sends ~5 requests/s through the Service and counts failures. This is the proof that switches cause zero downtime. | [services/loadgen](services/loadgen) |
 | **Prometheus + Grafana** | Pod-annotation discovery every 5 s; the dashboard and datasource are provisioned from the repo (no clicking). | [deploy/k8s](deploy/k8s) |
+| **batch-forecast** | A *shiftable* CronJob (forecast of all SKUs every 2 min). The controller suspends it while the grid is dirty. | [services/loadgen/batch.py](services/loadgen/batch.py) |
 
-Design decisions are recorded as ADRs in [docs/adr](docs/adr), and UML diagrams are in [docs/uml](docs/uml).
+Design decisions: [ADRs](docs/adr). Diagrams: [C4 containers](docs/uml/containers.svg), [classes](docs/uml/class.svg), [sequence: forecast request](docs/uml/sequence-forecast.svg), [sequence: carbon-driven switch](docs/uml/sequence-switch.svg).
 
 ## Run it on Windows (Minikube)
 
@@ -98,6 +99,19 @@ A port-forward to a Service sticks to one pod and dies when a switch removes tha
 - **gCO₂e per request = E × I**, and **SCI = (E·I + M) / R** with R = 1 request and **M** = an embodied-carbon share per request (constant proxy of 3·10⁻⁵ g, derivation in [ADR 3](docs/adr/0003-energy-measurement.md)).
 - **Limitation:** inside containers there is no access to RAPL energy counters, so CodeCarbon *estimates* CPU power from the CPU's TDP (constant power × time). Energy is therefore roughly proportional to compute time. This still ranks the profiles correctly (Holt-Winters costs more than seasonal naive), but the absolute numbers are estimates, not measurements.
 - The grid signal is **simulated**, as the course asks. A real source (Electricity Maps, WattTime, UK Carbon Intensity API) would plug in behind the same `/status` endpoint.
+
+## Trade-off: accuracy vs carbon (measured)
+
+Measured on Minikube at 5 req/s over 2-minute windows (Prometheus queries; details in [ADR 6](docs/adr/0006-model-choice.md)):
+
+| Per request | full (Holt-Winters) | eco (seasonal naive) |
+|---|---|---|
+| Energy (CodeCarbon) | 8.4 · 10⁻⁷ kWh | 1.6 · 10⁻⁸ kWh (**~50× less**) |
+| gCO₂e on a dirty grid (350 g/kWh) | 2.9 · 10⁻⁴ g | 5.6 · 10⁻⁶ g (**−98 %**) |
+| Mean / p95 latency | 97 / 176 ms | 3.6 / 6.4 ms |
+| Forecast error (backtest MAPE) | **3.54 %** | 5.40 % |
+
+On a dirty grid we accept ~1.9 points more forecast error to cut operational emissions per request by ~98 %. The **shiftable** batch job (`batch-forecast` CronJob, every 2 min) is suspended while the grid is dirty and resumes when it is clean.
 
 ## CI/CD
 

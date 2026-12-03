@@ -1,0 +1,97 @@
+# GreenCast CI/CD on GitHub-hosted runners (no self-hosted runner, see ADR 4).
+#   test      : lint + unit tests                                   (every push and pull request)
+#   e2e-kind  : build the 4 images, deploy everything to a fresh Kubernetes cluster (kind),
+#               and prove the carbon-driven switch full -> eco -> full with zero failed requests
+#               (every push to main, or by hand with "Run workflow")
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Unit tests (pytest)
+        run: pytest -v
+
+  e2e-kind:
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install e2e test dependency
+        run: pip install requests==2.32.5
+
+      - name: Create kind cluster (Kubernetes in Docker)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: greencast
+
+      - name: Build images and load them into kind
+        run: |
+          TAG=$(git rev-parse --short HEAD)
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          for svc in forecaster carbon-signal controller loadgen; do
+            dir="services/${svc//-/_}"            # carbon-signal -> services/carbon_signal
+            docker build -t "greencast/$svc:$TAG" "$dir"
+            kind load docker-image "greencast/$svc:$TAG" --name greencast
+          done
+
+      - name: Deploy to kind
+        run: |
+          # Same as tasks.ps1 deploy: render the manifests, replace the placeholder tag :dev by this commit's tag, apply.
+          kubectl kustomize deploy/k8s/ | sed -E "s#(image: greencast/[a-z-]+):dev#\1:$TAG#" | kubectl apply -f -
+          kubectl set env deployment/carbon-controller POLL_SECONDS=2   # react faster in CI
+          for d in forecaster-full forecaster-eco carbon-signal carbon-controller loadgen prometheus grafana; do
+            kubectl rollout status deployment/$d --timeout=300s
+          done
+          kubectl get deploy,pods -o wide
+
+      - name: Smoke test + end-to-end switch test
+        run: |
+          # Port-forwards in a restart loop: a forward to a Service dies when its pod is scaled away.
+          for spec in "svc/forecaster 8080:8000" "svc/carbon-signal 8000:8000" "deploy/loadgen 8001:8000"; do
+            (while true; do kubectl port-forward $spec >/dev/null 2>&1; sleep 1; done) &
+          done
+          sleep 5
+          echo "--- smoke: one forecast"
+          curl -sf --retry 15 --retry-delay 2 --retry-all-errors "http://localhost:8080/forecast?sku=SKU-01&horizon=3"
+          echo
+          echo "--- e2e: carbon-driven switch"
+          python tests/e2e/switch_test.py --api http://localhost:8080 --signal http://localhost:8000 \
+            --loadgen http://localhost:8001 --timeout 120
+
+      - name: Controller log
+        if: always()
+        run: kubectl logs deployment/carbon-controller --tail=100
+
+      - name: Diagnostics (only on failure)
+        if: failure()
+        run: |
+          kubectl get all -o wide
+          kubectl describe deployments
+          kubectl get events --sort-by=.lastTimestamp | tail -60
+          kubectl logs deployment/forecaster-full --tail=50 || true
+          kubectl logs deployment/loadgen --tail=50 || true

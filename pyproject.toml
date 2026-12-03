@@ -1,0 +1,9 @@
+[tool.pytest.ini_options]
+# Each folder in services/ is a Python package (forecaster, carbon_signal, ...).
+pythonpath = ["services"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+exclude = ["course-exercises", ".venv"]

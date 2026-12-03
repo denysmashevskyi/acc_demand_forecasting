@@ -1,0 +1,6 @@
+# Keep LF line endings in the repo so files copied into Linux containers and CI work.
+* text=auto eol=lf
+# PowerShell scripts are run on Windows, keep CRLF there.
+*.ps1 text eol=crlf
+*.png binary
+*.svg text eol=lf

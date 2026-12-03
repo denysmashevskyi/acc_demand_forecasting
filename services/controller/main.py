@@ -23,6 +23,8 @@ OTHER = {"full": "eco", "eco": "full"}
 ACTIVE = Gauge("greencast_active_profile", "Active forecaster profile (0=full, 1=eco)")
 SWITCHES = Counter("greencast_profile_switches_total", "Profile switches done by the controller", ["to"])
 INTENSITY_SEEN = Gauge("greencast_controller_intensity_seen", "Last carbon intensity read by the controller")
+for _profile in DEPLOYMENTS:
+    SWITCHES.labels(_profile)  # create both series at 0, so Prometheus increase() also counts the first switch
 
 log = logging.getLogger("controller")
 

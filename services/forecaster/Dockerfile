@@ -3,6 +3,9 @@ FROM python:3.11-slim
 
 # Print logs immediately (kubectl logs) and don't write .pyc files.
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# numpy/statsmodels would start one math thread per host CPU (12 on the laptop) inside a pod limited to
+# 1 CPU: Kubernetes then throttles them and a Holt-Winters fit takes ~1.5 s instead of ~0.1 s. One thread is enough.
+ENV OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 WORKDIR /app
 
 # Dependencies first: this layer is cached as long as requirements.txt doesn't change.

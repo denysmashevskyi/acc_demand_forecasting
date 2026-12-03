@@ -32,6 +32,10 @@ def create_app(profile: str, meter, intensity, data=None) -> FastAPI:
     # Accuracy of this profile's model, measured once at startup on a holdout window.
     metrics.MAPE.labels(profile).set(backtest(model, data))
     metrics.BUILD.info({"profile": profile, "model": model.name})
+    # Create the counter series at 0 right away, so Prometheus increase() also counts the first request.
+    metrics.REQUESTS.labels(profile, model.name)
+    metrics.ENERGY.labels(profile)
+    metrics.CO2E.labels(profile)
 
     @asynccontextmanager
     async def lifespan(app):

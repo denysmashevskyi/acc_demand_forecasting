@@ -33,9 +33,22 @@ def send_one() -> bool:
     return ok
 
 
+def wait_for_target():
+    """Don't count anything until the forecaster has answered once: startup is not a 'switch'."""
+    while True:
+        try:
+            if requests.get(TARGET_URL, params={"sku": SKUS[0]}, timeout=2).status_code == 200:
+                return
+        except requests.RequestException:
+            pass
+        log.info("waiting for %s ...", TARGET_URL)
+        time.sleep(2)
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     start_http_server(8000)  # /metrics for Prometheus (and for the e2e test)
+    wait_for_target()
     log.info("sending %.1f req/s to %s", RPS, TARGET_URL)
     while True:
         started = time.monotonic()

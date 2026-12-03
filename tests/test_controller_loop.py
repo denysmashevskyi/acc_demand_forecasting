@@ -80,3 +80,12 @@ def test_controller_restart_in_eco_does_not_switch_back():
     assert ctl.step() is None
     assert ctl.step() is None
     assert cluster.calls == []
+
+
+def test_switch_counter_series_exist_from_start():
+    """Prometheus increase() needs a 0 sample first, so both label values must exist before any switch."""
+    from prometheus_client import REGISTRY
+
+    make_controller(FakeCluster(), [])
+    for to in ("eco", "full"):
+        assert REGISTRY.get_sample_value("greencast_profile_switches_total", {"to": to}) is not None

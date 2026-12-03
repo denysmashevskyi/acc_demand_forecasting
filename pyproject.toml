@@ -2,6 +2,8 @@
 # Each folder in services/ is a Python package (forecaster, carbon_signal, ...).
 pythonpath = ["services"]
 testpaths = ["tests"]
+# Deprecation noise from inside starlette's TestClient (not our code).
+filterwarnings = ["ignore::DeprecationWarning:starlette.*"]
 
 [tool.ruff]
 line-length = 110

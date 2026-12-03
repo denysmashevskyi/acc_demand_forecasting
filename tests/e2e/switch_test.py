@@ -5,14 +5,15 @@ Runs against a live cluster (Minikube locally, kind in CI), through port-forward
         --loadgen http://localhost:8001
 
 Steps
-  1. /clean, then wait until the API answers with profile=full
-  2. /spike  -> within --timeout: eco has 1 ready replica, full has 0, /forecast says profile=eco,
+  1. /clean, then: full serves, and GET /forecast through the API returns a forecast with profile=full
+  2. /spike  -> within --timeout: eco has 1 ready replica, full has 0, the Service routes to eco,
                and the batch-forecast CronJob is suspended (shiftable workload)
   3. /clean  -> the reverse (CronJob resumed)
   4. the loadgen error counter did not increase (no failed requests during both switches)
 
-Note: a port-forward to a Service sticks to ONE pod and dies when that pod is removed, so the
-forwarders are run in a restart loop (tasks.ps1 forward / the CI workflow). This script simply retries.
+"Which profile does the Service route to" is asked through carbon-signal's /serving endpoint: carbon-signal
+calls http://forecaster:8000/where from INSIDE the cluster. Its pod is never removed, so its port-forward
+stays up, while a port-forward to the forecaster itself is tied to one pod and breaks when that pod goes away.
 """
 
 import argparse
@@ -39,11 +40,19 @@ def cronjob_suspended(name: str = "batch-forecast") -> bool:
     return out == "true"
 
 
-def api_profile(api: str):
+def served_profile(signal_url: str):
+    """Profile that the forecaster Service routes to right now (asked from inside the cluster)."""
     try:
-        return requests.get(f"{api}/forecast", params={"sku": "SKU-01"}, timeout=3).json()["profile"]
+        return requests.get(f"{signal_url}/serving", timeout=3).json()["profile"]
     except Exception:
-        return None  # port-forward restarting or pod switching: try again
+        return None
+
+
+def api_forecast(api: str):
+    try:
+        return requests.get(f"{api}/forecast", params={"sku": "SKU-01"}, timeout=3).json()
+    except Exception:
+        return None  # port-forward (re)starting: try again
 
 
 def loadgen_counter(loadgen: str, name: str) -> float:
@@ -59,15 +68,22 @@ def loadgen_counter(loadgen: str, name: str) -> float:
     raise RuntimeError(f"could not read {name} from {loadgen}/metrics")
 
 
-def wait_until(description: str, check, timeout: float) -> float:
+def wait_until(description: str, check, timeout: float, state=None) -> float:
+    """Poll check() every 2 s. `state()` describes what we see; printed every ~10 s and on failure."""
     start = time.monotonic()
+    polls = 0
     while time.monotonic() - start < timeout:
         if check():
             took = time.monotonic() - start
             print(f"  OK   {description} (after {took:.0f} s)")
             return took
+        polls += 1
+        if state and polls % 5 == 0:
+            print(f"  ...  waiting: {state()}")
         time.sleep(2)
     print(f"  FAIL {description} (not within {timeout:.0f} s)")
+    if state:
+        print(f"       last state: {state()}")
     sys.exit(1)
 
 
@@ -83,12 +99,17 @@ def signal(base: str, action: str):
 
 
 def expect_profile(args, active: str, idle: str):
+    def state():
+        return (f"ready full={ready_replicas('forecaster-full')} eco={ready_replicas('forecaster-eco')}, "
+                f"Service routes to {served_profile(args.signal)}")
+
     wait_until(
-        f"forecaster-{active} ready=1, forecaster-{idle} ready=0, /forecast says profile={active}",
+        f"forecaster-{active} ready=1, forecaster-{idle} ready=0, Service routes to profile={active}",
         lambda: ready_replicas(f"forecaster-{active}") == 1
         and ready_replicas(f"forecaster-{idle}") == 0
-        and api_profile(args.api) == active,
+        and served_profile(args.signal) == active,
         args.timeout,
+        state,
     )
     wait_until(
         f"batch-forecast CronJob {'suspended' if active == 'eco' else 'running'} (shiftable workload)",
@@ -108,6 +129,8 @@ def main():
     print("1. start from a clean grid -> full")
     signal(args.signal, "clean")
     expect_profile(args, "full", "eco")
+    wait_until("GET /forecast returns a forecast from profile=full",
+               lambda: (api_forecast(args.api) or {}).get("profile") == "full", 60)
     errors_before = loadgen_counter(args.loadgen, "greencast_loadgen_errors_total")
     requests_before = loadgen_counter(args.loadgen, "greencast_loadgen_requests_total")
 

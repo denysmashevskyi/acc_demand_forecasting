@@ -17,6 +17,7 @@ stays up, while a port-forward to the forecaster itself is tied to one pod and b
 """
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -68,6 +69,14 @@ def loadgen_counter(loadgen: str, name: str) -> float:
     raise RuntimeError(f"could not read {name} from {loadgen}/metrics")
 
 
+def fail(message: str):
+    """Print the failure and stop. In GitHub Actions also emit it as an annotation (visible on the run page)."""
+    print(f"  FAIL {message}")
+    if os.getenv("GITHUB_ACTIONS"):
+        print(f"::error title=e2e switch test::{message}")
+    sys.exit(1)
+
+
 def wait_until(description: str, check, timeout: float, state=None) -> float:
     """Poll check() every 2 s. `state()` describes what we see; printed every ~10 s and on failure."""
     start = time.monotonic()
@@ -81,10 +90,7 @@ def wait_until(description: str, check, timeout: float, state=None) -> float:
         if state and polls % 5 == 0:
             print(f"  ...  waiting: {state()}")
         time.sleep(2)
-    print(f"  FAIL {description} (not within {timeout:.0f} s)")
-    if state:
-        print(f"       last state: {state()}")
-    sys.exit(1)
+    fail(f"{description} (not within {timeout:.0f} s)" + (f"; last state: {state()}" if state else ""))
 
 
 def signal(base: str, action: str):
@@ -94,8 +100,7 @@ def signal(base: str, action: str):
             return
         except requests.RequestException:
             time.sleep(2)
-    print(f"  FAIL could not call /{action} on {base}")
-    sys.exit(1)
+    fail(f"could not call /{action} on {base}")
 
 
 def expect_profile(args, active: str, idle: str):
@@ -149,11 +154,9 @@ def main():
     sent = requests_after - requests_before
     print(f"       loadgen sent {sent:.0f} requests during the test, errors {errors_before:.0f} -> {errors_after:.0f}")
     if sent <= 0:
-        print("  FAIL loadgen sent no requests")
-        sys.exit(1)
+        fail("loadgen sent no requests")
     if errors_after != errors_before:
-        print("  FAIL requests failed during a switch")
-        sys.exit(1)
+        fail(f"{errors_after - errors_before:.0f} requests failed during the switches")
     print("  OK   no failed requests")
     print("E2E PASSED: switch full->eco->full works with zero downtime")
 

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GreenCast · Carbon signal</title>
+<!-- Adapted from the course exercise 10 energy-signal dashboard: same layout, polling and SVG chart. -->
+<style>
+  :root {
+    --surface: #fcfcfb; --panel: #ffffff; --border: #e4e3df;
+    --text: #0b0b0b; --text-2: #52514e; --muted: #8a8984; --grid: #ecebe7;
+    --series: #2a78d6; --high: #c4442f; --low: #2f8f4e; --btn: #2a78d6; --btn-text: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface: #1a1a19; --panel: #222220; --border: #383835;
+      --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e86; --grid: #2e2e2b;
+      --series: #3987e5; --high: #e0644f; --low: #4fb06e; --btn: #3987e5; --btn-text: #fff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface); color: var(--text);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--text-2); margin: 0 0 20px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .tile .label { color: var(--text-2); font-size: 12px; }
+  .tile .value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .eco { color: var(--low); } .full { color: var(--series); }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+  button { background: var(--btn); color: var(--btn-text); border: 0; border-radius: 6px;
+           padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button.spike { background: var(--high); } button.clean { background: var(--low); }
+  button:disabled { opacity: .6; cursor: wait; }
+  select { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .card h2 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+  svg { display: block; width: 100%; height: 320px; }
+  .axis text { fill: var(--muted); font-size: 11px; }
+  .legend { display: flex; gap: 16px; color: var(--text-2); font-size: 12px; margin-top: 8px; flex-wrap: wrap; }
+  .sw { display: inline-block; width: 14px; height: 0; vertical-align: middle; margin-right: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Carbon intensity of the grid (simulated)</h1>
+  <p class="sub">The carbon-controller switches the forecaster to <b>eco</b> above the HIGH line and back to <b>full</b> below the LOW line.</p>
+
+  <div class="tiles">
+    <div class="tile"><div class="label">Carbon intensity</div><div class="value" id="gco2">-</div><div class="hint" id="band">&nbsp;</div></div>
+    <div class="tile"><div class="label">Signal mode</div><div class="value" id="mode">-</div><div class="hint">scripted day or manual override</div></div>
+    <div class="tile"><div class="label">Serving now</div><div class="value" id="profile">-</div><div class="hint" id="pod">&nbsp;</div></div>
+  </div>
+
+  <div class="controls">
+    <button class="spike" data-action="spike">Spike (450)</button>
+    <button class="clean" data-action="clean">Clean (100)</button>
+    <button data-action="auto">Auto (scripted)</button>
+    <label>Show last
+      <select id="n">
+        <option value="30">1 min</option>
+        <option value="90">3 min</option>
+        <option value="150" selected>5 min</option>
+        <option value="300">10 min</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="card">
+    <h2>Carbon intensity (gCO₂/kWh)</h2>
+    <svg id="chart" role="img" aria-label="Carbon intensity over time"></svg>
+    <div class="legend">
+      <span><span class="sw" style="border-top:2px solid var(--series)"></span>Intensity</span>
+      <span><span class="sw" style="border-top:2px dashed var(--high)"></span>HIGH: switch to eco</span>
+      <span><span class="sw" style="border-top:2px dashed var(--low)"></span>LOW: switch back to full</span>
+    </div>
+  </div>
+</main>
+
+<script>
+let cfg = { high: 300, low: 200 };
+let data = [];
+const svg = document.getElementById("chart");
+const fmtTime = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const el = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+function draw() {
+  svg.innerHTML = "";
+  if (data.length < 2) return;
+  const W = svg.clientWidth, H = svg.clientHeight, m = { l: 44, r: 12, t: 10, b: 26 };
+  const t0 = data[0].t, t1 = data[data.length - 1].t, yMax = 550;
+  const x = t => m.l + (t - t0) / (t1 - t0 || 1) * (W - m.l - m.r);
+  const y = v => m.t + (1 - v / yMax) * (H - m.t - m.b);
+
+  const g = el("g", { class: "axis" });
+  for (let v = 0; v <= yMax; v += 100) {
+    g.appendChild(el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: css("--grid") }));
+    const tx = el("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end" }); tx.textContent = v; g.appendChild(tx);
+  }
+  const ticks = Math.min(5, Math.floor((W - m.l - m.r) / 90));
+  for (let i = 0; i <= ticks; i++) {
+    const t = t0 + (t1 - t0) * i / ticks;
+    const tx = el("text", { x: x(t), y: H - 8, "text-anchor": i === 0 ? "start" : i === ticks ? "end" : "middle" });
+    tx.textContent = fmtTime(t); g.appendChild(tx);
+  }
+  svg.appendChild(g);
+
+  for (const [v, color] of [[cfg.high, "--high"], [cfg.low, "--low"]]) {
+    svg.appendChild(el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: css(color), "stroke-dasharray": "5 4" }));
+  }
+  const d = data.map((p, i) => (i ? "L" : "M") + x(p.t).toFixed(1) + "," + y(p.gco2).toFixed(1)).join("");
+  svg.appendChild(el("path", { d, fill: "none", stroke: css("--series"), "stroke-width": 2, "stroke-linejoin": "round" }));
+  const last = data[data.length - 1];
+  svg.appendChild(el("circle", { cx: x(last.t), cy: y(last.gco2), r: 4, fill: css("--series") }));
+}
+
+async function refresh() {
+  try {
+    const status = await (await fetch("status")).json();
+    document.getElementById("gco2").textContent = Math.round(status.gco2_per_kwh) + " g/kWh";
+    document.getElementById("band").textContent =
+      status.gco2_per_kwh > cfg.high ? "above HIGH: dirty grid" : status.gco2_per_kwh < cfg.low ? "below LOW: clean grid" : "between LOW and HIGH";
+    document.getElementById("mode").textContent = status.mode;
+    data = await (await fetch("history?n=" + document.getElementById("n").value)).json();
+    draw();
+    const s = await (await fetch("serving")).json();
+    const p = document.getElementById("profile");
+    p.textContent = s.profile ? s.profile + " (" + s.model + ")" : "not reachable";
+    p.className = "value " + (s.profile || "");
+    document.getElementById("pod").textContent = s.pod ? "pod " + s.pod : " ";
+  } catch (e) { /* service restarting, retry next tick */ }
+}
+
+document.querySelectorAll("button[data-action]").forEach(b => b.addEventListener("click", async () => {
+  b.disabled = true;
+  try { await fetch(b.dataset.action); await refresh(); } finally { b.disabled = false; }
+}));
+document.getElementById("n").addEventListener("change", refresh);
+window.addEventListener("resize", draw);
+fetch("config").then(r => r.json()).then(c => { cfg = c; refresh(); });
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

@@ -188,7 +188,8 @@
           "refId": "A",
           "expr": "sum by (to) (increase(greencast_profile_switches_total[$__range]))",
           "legendFormat": "to {{to}}",
-          "instant": false
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -250,7 +251,8 @@
           "refId": "A",
           "expr": "sum(increase(greencast_loadgen_errors_total[$__range]))",
           "legendFormat": "",
-          "instant": false
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -391,7 +393,8 @@
           "refId": "A",
           "expr": "sum by (profile) (increase(greencast_requests_total[$__range]))",
           "legendFormat": "{{profile}}",
-          "instant": false
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -642,8 +645,9 @@
             "fillOpacity": 10,
             "spanNulls": true,
             "thresholdsStyle": {
-              "mode": "line+area"
-            }
+              "mode": "dashed"
+            },
+            "axisSoftMax": 5
           },
           "color": {
             "mode": "palette-classic"
@@ -698,9 +702,10 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (profile) (max_over_time(greencast_model_mape[$__range]))",
+          "expr": "max by (profile) (max_over_time(greencast_model_mape[2h]))",
           "legendFormat": "{{profile}}",
-          "instant": false
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -818,7 +823,8 @@
           "refId": "A",
           "expr": "sum by (profile) (increase(greencast_co2e_grams_total[$__range]))",
           "legendFormat": "{{profile}}",
-          "instant": false
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -880,7 +886,8 @@
           "refId": "A",
           "expr": "1000 * sum by (profile) (increase(greencast_energy_kwh_total[$__range]))",
           "legendFormat": "{{profile}}",
-          "instant": false
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {

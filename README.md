@@ -12,7 +12,7 @@ It **adapts to the carbon intensity of the electricity grid**:
 Every request's energy is measured with **CodeCarbon** and turned into **gCO₂e per request (SCI)**.
 Prometheus and Grafana show it all, and **GitHub Actions** proves the switch end to end on a fresh Kubernetes cluster for every push.
 
-> Course project for *AI Architecture & Cloud Computing* (IMC Krems). Video: _link added after recording_.
+> Course project for *AI Architecture & Cloud Computing* (IMC Krems). Video: https://www.youtube.com/watch?v=ss6DEzSMY9Y.
 
 ## Architecture
 

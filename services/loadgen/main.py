@@ -25,11 +25,13 @@ log = logging.getLogger("loadgen")
 def send_one() -> bool:
     REQUESTS.inc()
     try:
-        ok = requests.get(TARGET_URL, params={"sku": random.choice(SKUS)}, timeout=2).status_code == 200
-    except requests.RequestException:
-        ok = False
+        status = requests.get(TARGET_URL, params={"sku": random.choice(SKUS)}, timeout=2).status_code
+        ok, reason = status == 200, f"HTTP {status}"
+    except requests.RequestException as e:
+        ok, reason = False, f"{type(e).__name__}: {str(e)[:150]}"
     if not ok:
         ERRORS.inc()
+        log.warning("request failed: %s", reason)  # the reason tells us HOW a switch broke a request
     return ok
 
 
@@ -52,8 +54,7 @@ def main():
     log.info("sending %.1f req/s to %s", RPS, TARGET_URL)
     while True:
         started = time.monotonic()
-        if not send_one():
-            log.warning("request failed")
+        send_one()
         time.sleep(max(0.0, 1 / RPS - (time.monotonic() - started)))
 
 

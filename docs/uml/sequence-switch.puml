@@ -26,7 +26,7 @@ Eco -> K8s : readinessProbe /healthz OK
 K8s -> Svc : add eco endpoint (now full AND eco serve)
 Ctl -> K8s : scale forecaster-full to 0
 K8s -> Svc : remove full endpoint
-K8s -> Full : preStop sleep 5 s, then SIGTERM\n(in-flight requests finish, tracker.stop())
+K8s -> Full : preStop sleep 10 s, then SIGTERM\n(in-flight requests finish, tracker.stop())
 Ctl -> K8s : patch CronJob batch-forecast suspend=true
 note over Load : requests keep succeeding during the whole switch\n(greencast_loadgen_errors_total unchanged)
 note over Ctl : back to full when intensity < 200 for 2 polls (reverse order)

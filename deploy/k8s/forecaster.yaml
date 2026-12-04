@@ -40,9 +40,9 @@ spec:
             httpGet: { path: /healthz, port: 8000 }
             periodSeconds: 2
           lifecycle:
-            preStop:               # on scale-down: wait 5 s so the Service stops routing here before we exit
+            preStop:               # on scale-down: wait 10 s so every node stops routing here before we exit
               exec:
-                command: ["sleep", "5"]
+                command: ["sleep", "10"]
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { cpu: "1", memory: 768Mi }
@@ -86,7 +86,7 @@ spec:
           lifecycle:
             preStop:
               exec:
-                command: ["sleep", "5"]
+                command: ["sleep", "10"]
           resources:
             requests: { cpu: 50m, memory: 256Mi }
             limits: { cpu: 500m, memory: 768Mi }

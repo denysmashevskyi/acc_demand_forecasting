@@ -12,7 +12,7 @@ Options considered:
 4. **Two Deployments (`forecaster-full`, `forecaster-eco`) of one image behind one Service, scaled by a controller.**
 
 ## Decision
-Option 4. The controller polls the signal and applies `decide()` with hysteresis. When the decision changes it switches **make-before-break**: scale the target to 1, wait until it is Ready, then scale the other to 0. The Service selects only `app=forecaster`, so traffic follows the Ready pods. A `preStop: sleep 5` and a readiness probe close the gap while endpoints update.
+Option 4. The controller polls the signal and applies `decide()` with hysteresis. When the decision changes it switches **make-before-break**: scale the target to 1, wait until it is Ready, then scale the other to 0. The Service selects only `app=forecaster`, so traffic follows the Ready pods. A `preStop: sleep 10` and a readiness probe close the gap while endpoints update.
 
 ## Consequences
 - The switch is a **visible Kubernetes action** (replica counts, controller logs, Grafana), which proves "redeploys automatically based on carbon intensity", unlike option 1, where only a log line changes.

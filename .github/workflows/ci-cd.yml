@@ -93,6 +93,7 @@ jobs:
         run: |
           # also as an annotation, which is readable on the run page without opening the log
           echo "::notice title=pods at failure::$(kubectl get deploy,pods 2>&1 | tr -s ' ' | tr '\n' ';')"
+          echo "::notice title=loadgen log::$(kubectl logs deployment/loadgen --tail=15 2>&1 | tr '\n' ';')"
           echo "::notice title=controller log::$(kubectl logs deployment/carbon-controller --tail=15 2>&1 | tr '\n' ';')"
           kubectl get all -o wide
           kubectl describe deployments
